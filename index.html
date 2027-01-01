@@ -1,11 +1,4 @@
-<!DOCTYPE html>
-<html lang="ja">
-<head>
-  <meta charset="UTF-8">
-  <meta name="viewport" content="width=device-width, initial-scale=1.0">
-  <title>KeyLight Password Manager</title>
-  <style>
-    :root {
+<!DOCTYPE html> <html lang="ja"> <head> <meta charset="UTF-8"> <meta name="viewport" content="width=device-width,initial-scale=1"> <title>KeyLight Password Manager</title> <style> :root {
       --bg: #f8fafc;
       --surface: #ffffff;
       --surface-muted: #f1f5f9;
@@ -769,247 +762,7 @@
         flex-direction: column;
         align-items: flex-start;
       }
-    }
-  </style>
-</head>
-<body>
-  <!-- Auth Screen (Setup / Unlock) -->
-  <section id="auth-screen" class="auth-screen">
-    <div class="auth-card">
-      <div class="auth-header">
-        <div class="brand">
-          <span class="brand-icon" aria-hidden="true">
-            <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round">
-              <rect x="3" y="11" width="18" height="11" rx="2" ry="2"></rect>
-              <path d="M7 11V7a5 5 0 0 1 10 0v4"></path>
-            </svg>
-          </span>
-          <span class="brand-name">KeyLight</span>
-        </div>
-        <h1 id="auth-title" class="auth-title">保管庫を作成</h1>
-        <p id="auth-desc" class="auth-desc">すべてのデータはブラウザ内で暗号化され、外部サーバーには送信されません。</p>
-      </div>
-
-      <div id="auth-error" class="auth-error hidden"></div>
-
-      <form id="auth-form" autocomplete="off">
-        <div class="field">
-          <label for="master-password">マスターパスワード</label>
-          <div class="input-group">
-            <input id="master-password" type="password" class="input" autocomplete="off" data-lpignore="true" data-1p-ignore="true" data-form-type="other" readonly placeholder="マスターパスワードを入力" required>
-            <button type="button" id="toggle-master-btn" class="btn btn-outline" aria-label="表示切替">表示</button>
-          </div>
-        </div>
-
-        <div id="confirm-field" class="field">
-          <label for="master-password-confirm">マスターパスワード（確認）</label>
-          <input id="master-password-confirm" type="password" class="input" autocomplete="off" data-lpignore="true" data-1p-ignore="true" data-form-type="other" readonly placeholder="もう一度入力">
-        </div>
-
-        <div class="auth-actions">
-          <button type="submit" id="auth-submit-btn" class="btn btn-primary">保管庫を作成して開始</button>
-        </div>
-      </form>
-
-      <div id="crypto-warning" class="auth-notice hidden">
-        この環境では Web Crypto API が利用できません。<code>https://</code> または <code>http://localhost</code> で開いてください。
-      </div>
-
-      <div class="auth-footer">
-        <span id="auth-status-text">AES-GCM 256bit ローカル暗号化</span>
-        <button type="button" id="reset-vault-btn" class="btn-ghost hidden" style="color: var(--danger); font-size: 12px;">保管庫を初期化</button>
-      </div>
-    </div>
-  </section>
-
-  <!-- Main App -->
-  <div id="app-screen" class="hidden">
-    <header class="topbar">
-      <div class="topbar-inner">
-        <div class="brand">
-          <span class="brand-icon" aria-hidden="true">
-            <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round">
-              <rect x="3" y="11" width="18" height="11" rx="2" ry="2"></rect>
-              <path d="M7 11V7a5 5 0 0 1 10 0v4"></path>
-            </svg>
-          </span>
-          <span class="brand-name">KeyLight</span>
-        </div>
-
-        <div class="topbar-actions">
-          <button type="button" id="export-btn" class="btn btn-outline">エクスポート</button>
-          <label class="btn btn-outline" for="import-file-input" style="cursor: pointer;">インポート</label>
-          <input id="import-file-input" type="file" accept="application/json,.json" class="hidden">
-          <button type="button" id="lock-btn" class="btn btn-outline">ロック</button>
-        </div>
-      </div>
-    </header>
-
-    <main class="container">
-      <section class="stats-row" aria-label="概要">
-        <div class="stat-card">
-          <div class="stat-label">登録数</div>
-          <div id="stat-total" class="stat-value">0</div>
-        </div>
-        <div class="stat-card">
-          <div class="stat-label">強いパスワード</div>
-          <div id="stat-strong" class="stat-value good">0</div>
-        </div>
-        <div class="stat-card">
-          <div class="stat-label">要注意（短い・弱い）</div>
-          <div id="stat-weak" class="stat-value warn">0</div>
-        </div>
-      </section>
-
-      <section class="toolbar">
-        <div class="search-row">
-          <div class="search-wrap">
-            <span class="search-icon" aria-hidden="true">
-              <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
-                <circle cx="11" cy="11" r="8"></circle>
-                <line x1="21" y1="21" x2="16.65" y2="16.65"></line>
-              </svg>
-            </span>
-            <input id="search-input" type="search" class="input search-input" placeholder="サービス名・ユーザー名・URLで検索">
-          </div>
-          <button type="button" id="add-entry-btn" class="btn btn-primary">+ 新規追加</button>
-        </div>
-
-        <div id="category-chips" class="categories" role="tablist" aria-label="カテゴリ"></div>
-      </section>
-
-      <section id="entry-list" class="entry-list" aria-live="polite"></section>
-
-      <section id="empty-state" class="empty-state hidden">
-        <h3 id="empty-title">まだパスワードが登録されていません</h3>
-        <p id="empty-desc">「新規追加」ボタンから最初のアカウント情報を登録しましょう。</p>
-        <button type="button" id="empty-add-btn" class="btn btn-primary">+ 新規追加</button>
-      </section>
-    </main>
-  </div>
-
-  <!-- Add / Edit Modal -->
-  <div id="entry-modal" class="modal-backdrop hidden" role="dialog" aria-modal="true" aria-labelledby="modal-title">
-    <div class="modal">
-      <div class="modal-header">
-        <h2 id="modal-title" class="modal-title">パスワードを追加</h2>
-        <button type="button" id="close-modal-btn" class="btn-icon" aria-label="閉じる">
-          <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round">
-            <line x1="18" y1="6" x2="6" y2="18"></line>
-            <line x1="6" y1="6" x2="18" y2="18"></line>
-          </svg>
-        </button>
-      </div>
-
-      <form id="entry-form">
-        <input id="entry-id" type="hidden">
-
-        <div class="field">
-          <label for="entry-title">サービス名 *</label>
-          <input id="entry-title" type="text" class="input" placeholder="例: GitHub, Google" required>
-        </div>
-
-        <div class="field">
-          <label for="entry-category">カテゴリ</label>
-          <select id="entry-category" class="select">
-            <option value="仕事">仕事</option>
-            <option value="SNS">SNS</option>
-            <option value="金融">金融</option>
-            <option value="ショッピング">ショッピング</option>
-            <option value="その他">その他</option>
-          </select>
-        </div>
-
-        <div class="field">
-          <label for="entry-url">URL</label>
-          <input id="entry-url" type="url" class="input" placeholder="https://example.com">
-        </div>
-
-        <div class="field">
-          <label for="entry-username">ユーザー名 / メールアドレス *</label>
-          <input id="entry-username" type="text" class="input" placeholder="user@example.com" required>
-        </div>
-
-        <div class="field">
-          <label for="entry-password">パスワード *</label>
-          <div class="input-group">
-            <input id="entry-password" type="password" class="input mono" placeholder="パスワードを入力または生成" required>
-            <button type="button" id="modal-toggle-pw-btn" class="btn btn-outline">表示</button>
-            <button type="button" id="generate-pw-btn" class="btn btn-outline">生成</button>
-          </div>
-          <div class="strength-wrap">
-            <div class="strength-bar">
-              <div id="strength-fill" class="strength-fill"></div>
-            </div>
-            <span id="strength-text" class="strength-text">-</span>
-          </div>
-        </div>
-
-        <div class="gen-box">
-          <div class="gen-row">
-            <span>生成文字数: <strong id="gen-length-val">16</strong></span>
-            <input id="gen-length" type="range" min="8" max="40" value="16" style="flex: 1;">
-          </div>
-          <div class="gen-checks">
-            <label><input type="checkbox" id="gen-upper" checked> 大文字</label>
-            <label><input type="checkbox" id="gen-lower" checked> 小文字</label>
-            <label><input type="checkbox" id="gen-number" checked> 数字</label>
-            <label><input type="checkbox" id="gen-symbol" checked> 記号</label>
-          </div>
-        </div>
-
-        <div class="field">
-          <label for="entry-note">メモ</label>
-          <textarea id="entry-note" class="textarea" placeholder="2要素認証のバックアップ情報など"></textarea>
-        </div>
-
-        <div class="modal-footer">
-          <button type="button" id="cancel-modal-btn" class="btn btn-outline">キャンセル</button>
-          <button type="submit" class="btn btn-primary">保存する</button>
-        </div>
-      </form>
-    </div>
-  </div>
-
-  <!-- Reset Vault Modal -->
-  <div id="reset-modal" class="modal-backdrop hidden" role="dialog" aria-modal="true" aria-labelledby="reset-modal-title">
-    <div class="modal">
-      <div class="modal-header">
-        <h2 id="reset-modal-title" class="modal-title">保管庫を初期化</h2>
-        <button type="button" id="close-reset-modal-btn" class="btn-icon" aria-label="閉じる">
-          <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round">
-            <line x1="18" y1="6" x2="6" y2="18"></line>
-            <line x1="6" y1="6" x2="18" y2="18"></line>
-          </svg>
-        </button>
-      </div>
-
-      <p class="modal-desc">保存されているすべての暗号化データを削除して初期化します。続行するには現在のマスターパスワードを入力してください。</p>
-
-      <div id="reset-error" class="auth-error hidden"></div>
-
-      <form id="reset-form" autocomplete="off">
-        <div class="field">
-          <label for="reset-master-password">マスターパスワード</label>
-          <div class="input-group">
-            <input id="reset-master-password" type="password" class="input" autocomplete="off" data-lpignore="true" data-1p-ignore="true" data-form-type="other" readonly placeholder="現在のマスターパスワードを入力" required>
-            <button type="button" id="reset-toggle-pw-btn" class="btn btn-outline" aria-label="表示切替">表示</button>
-          </div>
-        </div>
-
-        <div class="modal-footer">
-          <button type="button" id="cancel-reset-btn" class="btn btn-outline">キャンセル</button>
-          <button type="submit" id="confirm-reset-btn" class="btn btn-danger">初期化する</button>
-        </div>
-      </form>
-    </div>
-  </div>
-
-  <!-- Toast -->
-  <div id="toast" class="toast" role="status" aria-live="polite"></div>
-
-  <script>
-    (() => {
+    } </style> </head> <body> <section id="auth-screen" class="auth-screen"> <div class="auth-card"> <div class="auth-header"> <div class="brand"> <span class="brand-icon" aria-hidden="true"> <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"> <rect x="3" y="11" width="18" height="11" rx="2" ry="2"></rect> <path d="M7 11V7a5 5 0 0 1 10 0v4"></path> </svg> </span> <span class="brand-name">KeyLight</span> </div> <h1 id="auth-title" class="auth-title">保管庫を作成</h1> <p id="auth-desc" class="auth-desc">すべてのデータはブラウザ内で暗号化され、外部サーバーには送信されません。</p> </div> <div id="auth-error" class="auth-error hidden"></div> <form id="auth-form" autocomplete="off"> <div class="field"> <label for="master-password">マスターパスワード</label> <div class="input-group"> <input id="master-password" type="password" class="input" autocomplete="off" data-lpignore="true" data-1p-ignore="true" data-form-type="other" readonly="readonly" placeholder="マスターパスワードを入力" required> <button type="button" id="toggle-master-btn" class="btn btn-outline" aria-label="表示切替">表示</button> </div> </div> <div id="confirm-field" class="field"> <label for="master-password-confirm">マスターパスワード（確認）</label> <input id="master-password-confirm" type="password" class="input" autocomplete="off" data-lpignore="true" data-1p-ignore="true" data-form-type="other" readonly="readonly" placeholder="もう一度入力"> </div> <div class="auth-actions"> <button type="submit" id="auth-submit-btn" class="btn btn-primary">保管庫を作成して開始</button> </div> </form> <div id="crypto-warning" class="auth-notice hidden"> この環境では Web Crypto API が利用できません。<code>https://</code> または <code>http://localhost</code> で開いてください。 </div> <div class="auth-footer"> <span id="auth-status-text">AES-GCM 256bit ローカル暗号化</span> <button type="button" id="reset-vault-btn" class="btn-ghost hidden" style="color: var(--danger); font-size: 12px;">保管庫を初期化</button> </div> </div> </section> <div id="app-screen" class="hidden"> <header class="topbar"> <div class="topbar-inner"> <div class="brand"> <span class="brand-icon" aria-hidden="true"> <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"> <rect x="3" y="11" width="18" height="11" rx="2" ry="2"></rect> <path d="M7 11V7a5 5 0 0 1 10 0v4"></path> </svg> </span> <span class="brand-name">KeyLight</span> </div> <div class="topbar-actions"> <button type="button" id="export-btn" class="btn btn-outline">エクスポート</button> <label class="btn btn-outline" for="import-file-input" style="cursor: pointer;">インポート</label> <input id="import-file-input" type="file" accept="application/json,.json" class="hidden"> <button type="button" id="lock-btn" class="btn btn-outline">ロック</button> </div> </div> </header> <main class="container"> <section class="stats-row" aria-label="概要"> <div class="stat-card"> <div class="stat-label">登録数</div> <div id="stat-total" class="stat-value">0</div> </div> <div class="stat-card"> <div class="stat-label">強いパスワード</div> <div id="stat-strong" class="stat-value good">0</div> </div> <div class="stat-card"> <div class="stat-label">要注意（短い・弱い）</div> <div id="stat-weak" class="stat-value warn">0</div> </div> </section> <section class="toolbar"> <div class="search-row"> <div class="search-wrap"> <span class="search-icon" aria-hidden="true"> <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"> <circle cx="11" cy="11" r="8"></circle> <line x1="21" y1="21" x2="16.65" y2="16.65"></line> </svg> </span> <input id="search-input" type="search" class="input search-input" placeholder="サービス名・ユーザー名・URLで検索"> </div> </div> <div id="category-chips" class="categories" role="tablist" aria-label="カテゴリ"></div> </section> <section id="entry-list" class="entry-list" aria-live="polite"></section> <section id="empty-state" class="empty-state hidden"> <h3 id="empty-title">まだパスワードが登録されていません</h3> <p id="empty-desc">「新規追加」ボタンから最初のアカウント情報を登録しましょう。</p> <button type="button" id="empty-add-btn" class="btn btn-primary">+ 新規追加</button> </section> </main> </div> <div id="entry-modal" class="modal-backdrop hidden" role="dialog" aria-modal="true" aria-labelledby="modal-title"> <div class="modal"> <div class="modal-header"> <h2 id="modal-title" class="modal-title">パスワードを追加</h2> <button type="button" id="close-modal-btn" class="btn-icon" aria-label="閉じる"> <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"> <line x1="18" y1="6" x2="6" y2="18"></line> <line x1="6" y1="6" x2="18" y2="18"></line> </svg> </button> </div> <form id="entry-form"> <input id="entry-id" type="hidden"> <div class="field"> <label for="entry-title">サービス名 *</label> <input id="entry-title" type="text" class="input" placeholder="例: GitHub, Google" required> </div> <div class="field"> <label for="entry-category">カテゴリ</label> <select id="entry-category" class="select"> <option value="仕事">仕事</option> <option value="SNS">SNS</option> <option value="金融">金融</option> <option value="ショッピング">ショッピング</option> <option value="その他">その他</option> </select> </div> <div class="field"> <label for="entry-url">URL</label> <input id="entry-url" type="url" class="input" placeholder="https://example.com"> </div> <div class="field"> <label for="entry-username">ユーザー名 / メールアドレス *</label> <input id="entry-username" type="text" class="input" placeholder="user@example.com" required> </div> <div class="field"> <label for="entry-password">パスワード *</label> <div class="input-group"> <input id="entry-password" type="password" class="input mono" placeholder="パスワードを入力または生成" required> <button type="button" id="modal-toggle-pw-btn" class="btn btn-outline">表示</button> <button type="button" id="generate-pw-btn" class="btn btn-outline">生成</button> </div> <div class="strength-wrap"> <div class="strength-bar"> <div id="strength-fill" class="strength-fill"></div> </div> <span id="strength-text" class="strength-text">-</span> </div> </div> <div class="gen-box"> <div class="gen-row"> <span>生成文字数: <strong id="gen-length-val">16</strong></span> <input id="gen-length" type="range" min="8" max="40" value="16" style="flex: 1;"> </div> <div class="gen-checks"> <label><input type="checkbox" id="gen-upper" checked="checked"> 大文字</label> <label><input type="checkbox" id="gen-lower" checked="checked"> 小文字</label> <label><input type="checkbox" id="gen-number" checked="checked"> 数字</label> <label><input type="checkbox" id="gen-symbol" checked="checked"> 記号</label> </div> </div> <div class="field"> <label for="entry-note">メモ</label> <textarea id="entry-note" class="textarea" placeholder="2要素認証のバックアップ情報など"></textarea> </div> <div class="modal-footer"> <button type="button" id="cancel-modal-btn" class="btn btn-outline">キャンセル</button> <button type="submit" class="btn btn-primary">保存する</button> </div> </form> </div> </div> <div id="reset-modal" class="modal-backdrop hidden" role="dialog" aria-modal="true" aria-labelledby="reset-modal-title"> <div class="modal"> <div class="modal-header"> <h2 id="reset-modal-title" class="modal-title">保管庫を初期化</h2> <button type="button" id="close-reset-modal-btn" class="btn-icon" aria-label="閉じる"> <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"> <line x1="18" y1="6" x2="6" y2="18"></line> <line x1="6" y1="6" x2="18" y2="18"></line> </svg> </button> </div> <p class="modal-desc">保存されているすべての暗号化データを削除して初期化します。続行するには現在のマスターパスワードを入力してください。</p> <div id="reset-error" class="auth-error hidden"></div> <form id="reset-form" autocomplete="off"> <div class="field"> <label for="reset-master-password">マスターパスワード</label> <div class="input-group"> <input id="reset-master-password" type="password" class="input" autocomplete="off" data-lpignore="true" data-1p-ignore="true" data-form-type="other" readonly="readonly" placeholder="現在のマスターパスワードを入力" required> <button type="button" id="reset-toggle-pw-btn" class="btn btn-outline" aria-label="表示切替">表示</button> </div> </div> <div class="modal-footer"> <button type="button" id="cancel-reset-btn" class="btn btn-outline">キャンセル</button> <button type="submit" id="confirm-reset-btn" class="btn btn-danger">初期化する</button> </div> </form> </div> </div> <div id="toast" class="toast" role="status" aria-live="polite"></div> <script> (() => {
       "use strict";
 
       const STORAGE_KEY = "keylight_vault_v1";
@@ -1050,7 +803,6 @@
         statWeak: document.getElementById("stat-weak"),
 
         searchInput: document.getElementById("search-input"),
-        addEntryBtn: document.getElementById("add-entry-btn"),
         categoryChips: document.getElementById("category-chips"),
         entryList: document.getElementById("entry-list"),
         emptyState: document.getElementById("empty-state"),
@@ -1738,7 +1490,6 @@
         renderEntries();
       });
 
-      els.addEntryBtn.addEventListener("click", () => openModal());
       els.emptyAddBtn.addEventListener("click", () => openModal());
       els.closeModalBtn.addEventListener("click", closeModal);
       els.cancelModalBtn.addEventListener("click", closeModal);
@@ -1841,7 +1592,4 @@
       });
 
       setupAuthScreen();
-    })();
-  </script>
-</body>
-</html>
+    })(); </script> </body> </html>
