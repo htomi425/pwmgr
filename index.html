@@ -644,6 +644,12 @@
       font-weight: 700;
     }
 
+    .modal-desc {
+      font-size: 14px;
+      color: var(--text-muted);
+      margin-bottom: 14px;
+    }
+
     .modal-footer {
       display: flex;
       justify-content: flex-end;
@@ -965,6 +971,40 @@
     </div>
   </div>
 
+  <!-- Reset Vault Modal -->
+  <div id="reset-modal" class="modal-backdrop hidden" role="dialog" aria-modal="true" aria-labelledby="reset-modal-title">
+    <div class="modal">
+      <div class="modal-header">
+        <h2 id="reset-modal-title" class="modal-title">保管庫を初期化</h2>
+        <button type="button" id="close-reset-modal-btn" class="btn-icon" aria-label="閉じる">
+          <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round">
+            <line x1="18" y1="6" x2="6" y2="18"></line>
+            <line x1="6" y1="6" x2="18" y2="18"></line>
+          </svg>
+        </button>
+      </div>
+
+      <p class="modal-desc">保存されているすべての暗号化データを削除して初期化します。続行するには現在のマスターパスワードを入力してください。</p>
+
+      <div id="reset-error" class="auth-error hidden"></div>
+
+      <form id="reset-form" autocomplete="off">
+        <div class="field">
+          <label for="reset-master-password">マスターパスワード</label>
+          <div class="input-group">
+            <input id="reset-master-password" type="password" class="input" autocomplete="off" data-lpignore="true" data-1p-ignore="true" data-form-type="other" readonly placeholder="現在のマスターパスワードを入力" required>
+            <button type="button" id="reset-toggle-pw-btn" class="btn btn-outline" aria-label="表示切替">表示</button>
+          </div>
+        </div>
+
+        <div class="modal-footer">
+          <button type="button" id="cancel-reset-btn" class="btn btn-outline">キャンセル</button>
+          <button type="submit" id="confirm-reset-btn" class="btn btn-danger">初期化する</button>
+        </div>
+      </form>
+    </div>
+  </div>
+
   <!-- Toast -->
   <div id="toast" class="toast" role="status" aria-live="polite"></div>
 
@@ -1040,6 +1080,15 @@
         genLower: document.getElementById("gen-lower"),
         genNumber: document.getElementById("gen-number"),
         genSymbol: document.getElementById("gen-symbol"),
+
+        resetModal: document.getElementById("reset-modal"),
+        closeResetModalBtn: document.getElementById("close-reset-modal-btn"),
+        cancelResetBtn: document.getElementById("cancel-reset-btn"),
+        resetForm: document.getElementById("reset-form"),
+        resetError: document.getElementById("reset-error"),
+        resetMasterPassword: document.getElementById("reset-master-password"),
+        resetTogglePwBtn: document.getElementById("reset-toggle-pw-btn"),
+        confirmResetBtn: document.getElementById("confirm-reset-btn"),
 
         toast: document.getElementById("toast")
       };
@@ -1236,6 +1285,16 @@
         els.authError.classList.remove("hidden");
       }
 
+      function showResetError(message) {
+        if (!message) {
+          els.resetError.textContent = "";
+          els.resetError.classList.add("hidden");
+          return;
+        }
+        els.resetError.textContent = message;
+        els.resetError.classList.remove("hidden");
+      }
+
       function unlockReadonlyOnInteract(inputEl) {
         const unlock = () => {
           if (inputEl.hasAttribute("readonly")) {
@@ -1298,8 +1357,25 @@
         state.searchQuery = "";
         els.searchInput.value = "";
         closeModal();
+        closeResetModal();
         setupAuthScreen();
         showToast("保管庫をロックしました");
+      }
+
+      function openResetModal() {
+        showResetError("");
+        els.resetForm.reset();
+        els.resetMasterPassword.type = "password";
+        els.resetTogglePwBtn.textContent = "表示";
+        els.resetMasterPassword.setAttribute("readonly", "");
+        els.confirmResetBtn.disabled = false;
+        els.resetModal.classList.remove("hidden");
+      }
+
+      function closeResetModal() {
+        els.resetModal.classList.add("hidden");
+        showResetError("");
+        els.resetMasterPassword.value = "";
       }
 
       function updateStrengthUI() {
@@ -1498,11 +1574,18 @@
       // Events
       unlockReadonlyOnInteract(els.masterPassword);
       unlockReadonlyOnInteract(els.masterPasswordConfirm);
+      unlockReadonlyOnInteract(els.resetMasterPassword);
 
       els.toggleMasterBtn.addEventListener("click", () => {
         const isPw = els.masterPassword.type === "password";
         els.masterPassword.type = isPw ? "text" : "password";
         els.toggleMasterBtn.textContent = isPw ? "隠す" : "表示";
+      });
+
+      els.resetTogglePwBtn.addEventListener("click", () => {
+        const isPw = els.resetMasterPassword.type === "password";
+        els.resetMasterPassword.type = isPw ? "text" : "password";
+        els.resetTogglePwBtn.textContent = isPw ? "隠す" : "表示";
       });
 
       els.authForm.addEventListener("submit", async (e) => {
@@ -1550,11 +1633,48 @@
       });
 
       els.resetVaultBtn.addEventListener("click", () => {
-        const ok = confirm("保存されているすべての暗号化データを削除して初期化します。よろしいですか？");
-        if (!ok) return;
-        localStorage.removeItem(STORAGE_KEY);
-        setupAuthScreen();
-        showToast("保管庫を初期化しました");
+        if (!hasCrypto()) {
+          showAuthError("この環境では Web Crypto API が利用できないため、初期化を確認できません。");
+          return;
+        }
+        openResetModal();
+      });
+
+      els.closeResetModalBtn.addEventListener("click", closeResetModal);
+      els.cancelResetBtn.addEventListener("click", closeResetModal);
+
+      els.resetModal.addEventListener("click", (e) => {
+        if (e.target === els.resetModal) closeResetModal();
+      });
+
+      els.resetForm.addEventListener("submit", async (e) => {
+        e.preventDefault();
+        showResetError("");
+
+        const record = loadVaultRecord();
+        if (!record) {
+          closeResetModal();
+          setupAuthScreen();
+          return;
+        }
+
+        const password = els.resetMasterPassword.value;
+        els.confirmResetBtn.disabled = true;
+
+        try {
+          const salt = base64ToBytes(record.salt);
+          const key = await deriveKey(password, salt);
+          await decryptVault(record, key);
+
+          localStorage.removeItem(STORAGE_KEY);
+          closeResetModal();
+          setupAuthScreen();
+          showToast("保管庫を初期化しました");
+        } catch {
+          showResetError("マスターパスワードが正しくありません。");
+        } finally {
+          els.confirmResetBtn.disabled = false;
+        }
       });
 
       els.lockBtn.addEventListener("click", lockVault);
@@ -1711,8 +1831,12 @@
       });
 
       document.addEventListener("keydown", (e) => {
-        if (e.key === "Escape" && !els.modal.classList.contains("hidden")) {
-          closeModal();
+        if (e.key === "Escape") {
+          if (!els.resetModal.classList.contains("hidden")) {
+            closeResetModal();
+          } else if (!els.modal.classList.contains("hidden")) {
+            closeModal();
+          }
         }
       });
 
