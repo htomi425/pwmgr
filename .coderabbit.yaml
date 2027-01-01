@@ -1,0 +1,39 @@
+# yaml-language-server: $schema=https://coderabbit.ai/integrations/schema.v2.json
+language: "ja-JP"
+early_access: false
+
+reviews:
+  profile: "assertive"
+  request_changes_workflow: false
+  high_level_summary: true
+  poem: false
+  review_status: true
+  collapse_walkthrough: false
+  auto_review:
+    enabled: true
+    drafts: false
+    base_branches:
+      - "main"
+  path_filters:
+    - "!dist/**"
+    - "!package-lock.json"
+  path_instructions:
+    - path: "src/crypto-v2.js"
+      instructions: >-
+        暗号実装を重点レビューしてください。KDFパラメータの動的読込、nonce/iv再利用防止、
+        HKDF-Extract/Expandのドメイン分離、X448 all-zero共有秘密の拒否、
+        バッファのゼロクリア漏れ、AADの認証漏れがないか確認してください。
+    - path: "src/aad.js"
+      instructions: >-
+        AADの正規化に長さプレフィックスの漏れ・型変換曖昧さ・ドメイン分離衝突がないか確認してください。
+    - path: "index.html"
+      instructions: >-
+        CSP違反リスク、XSS/innerHTMLエスケープ漏れ、URLサニタイズ、
+        平文パスワードのDOM/メモリ/クリップボード残留、例外処理漏れを確認してください。
+    - path: ".github/workflows/**"
+      instructions: >-
+        すべてのGitHub ActionsがフルコミットSHAで固定されているか、
+        permissionsが最小権限か、persist-credentials: falseが設定されているか確認してください。
+
+chat:
+  auto_reply: true
