@@ -786,18 +786,18 @@
 
       <div id="auth-error" class="auth-error hidden"></div>
 
-      <form id="auth-form">
+      <form id="auth-form" autocomplete="off">
         <div class="field">
           <label for="master-password">マスターパスワード</label>
           <div class="input-group">
-            <input id="master-password" type="password" class="input" autocomplete="current-password" placeholder="マスターパスワードを入力" required>
+            <input id="master-password" type="password" class="input" autocomplete="off" data-lpignore="true" data-1p-ignore="true" data-form-type="other" readonly placeholder="マスターパスワードを入力" required>
             <button type="button" id="toggle-master-btn" class="btn btn-outline" aria-label="表示切替">表示</button>
           </div>
         </div>
 
         <div id="confirm-field" class="field">
           <label for="master-password-confirm">マスターパスワード（確認）</label>
-          <input id="master-password-confirm" type="password" class="input" autocomplete="new-password" placeholder="もう一度入力">
+          <input id="master-password-confirm" type="password" class="input" autocomplete="off" data-lpignore="true" data-1p-ignore="true" data-form-type="other" readonly placeholder="もう一度入力">
         </div>
 
         <div class="auth-actions">
@@ -1236,11 +1236,24 @@
         els.authError.classList.remove("hidden");
       }
 
+      function unlockReadonlyOnInteract(inputEl) {
+        const unlock = () => {
+          if (inputEl.hasAttribute("readonly")) {
+            inputEl.removeAttribute("readonly");
+          }
+        };
+        inputEl.addEventListener("pointerdown", unlock);
+        inputEl.addEventListener("touchstart", unlock, { passive: true });
+        inputEl.addEventListener("keydown", unlock);
+      }
+
       function setupAuthScreen() {
         const record = loadVaultRecord();
         showAuthError("");
         els.masterPassword.value = "";
         els.masterPasswordConfirm.value = "";
+        els.masterPassword.setAttribute("readonly", "");
+        els.masterPasswordConfirm.setAttribute("readonly", "");
 
         if (!hasCrypto()) {
           els.cryptoWarning.classList.remove("hidden");
@@ -1268,7 +1281,6 @@
 
         els.authScreen.classList.remove("hidden");
         els.appScreen.classList.add("hidden");
-        els.masterPassword.focus();
       }
 
       function showAppScreen() {
@@ -1484,6 +1496,9 @@
       }
 
       // Events
+      unlockReadonlyOnInteract(els.masterPassword);
+      unlockReadonlyOnInteract(els.masterPasswordConfirm);
+
       els.toggleMasterBtn.addEventListener("click", () => {
         const isPw = els.masterPassword.type === "password";
         els.masterPassword.type = isPw ? "text" : "password";
