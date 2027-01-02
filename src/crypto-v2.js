@@ -51,6 +51,32 @@ export const DEFAULT_KDF_CONFIG = Object.freeze({
   }),
 });
 
+export const KDF_BOUNDS = Object.freeze({
+  argon2id: Object.freeze({
+    version: 19,
+    minMemoryKiB: 19456, // 19 MiB (OWASP minimum)
+    maxMemoryKiB: 262144, // 256 MiB
+    minIterations: 2,
+    maxIterations: 16,
+    minParallelism: 1,
+    maxParallelism: 8,
+    hashLen: 64,
+    minSaltBytes: 16,
+    maxSaltBytes: 64,
+  }),
+  pbkdf2: Object.freeze({
+    hash: "SHA-512",
+    minIterations: 210000, // OWASP PBKDF2-HMAC-SHA512 minimum
+    maxIterations: 5000000,
+    hashLen: 64,
+    minSaltBytes: 16,
+    maxSaltBytes: 64,
+  }),
+  minHkdfSaltBytes: 16,
+  maxHkdfSaltBytes: 64,
+});
+
+export const V1_MAX_ITERATIONS = 5000000;
 export const MIN_MASTER_PASSWORD_LENGTH = 12;
 
 export function hasWebCrypto() {
@@ -113,23 +139,127 @@ function normalizePassword(password) {
   return password.normalize("NFKC");
 }
 
+function assertStrongMasterPassword(password) {
+  const normalized = normalizePassword(password);
+  if ([...normalized].length < MIN_MASTER_PASSWORD_LENGTH) {
+    throw new Error(
+      `Master password must be at least ${MIN_MASTER_PASSWORD_LENGTH} characters`
+    );
+  }
+  return normalized;
+}
+
+function isIntInRange(value, min, max) {
+  return Number.isInteger(value) && value >= min && value <= max;
+}
+
+function decodeBase64UrlInRange(input, minBytes, maxBytes, label) {
+  const bytes = base64UrlToBytes(input);
+  if (bytes.byteLength < minBytes || bytes.byteLength > maxBytes) {
+    throw new RangeError(
+      `${label} length ${bytes.byteLength} out of range [${minBytes}, ${maxBytes}]`
+    );
+  }
+  return bytes;
+}
+
+/**
+ * Validates KDF parameters and salt lengths strictly before running Argon2id/PBKDF2
+ * (KDF executes before AEAD verification, so unbounded values allow OOM/hang DoS).
+ */
+export function validateKdfSpec(kdfSpec, { requireSalts = true } = {}) {
+  if (!kdfSpec || typeof kdfSpec !== "object") {
+    throw new Error("Invalid KDF specification");
+  }
+  const a = kdfSpec.argon2id;
+  const p = kdfSpec.pbkdf2;
+  const ab = KDF_BOUNDS.argon2id;
+  const pb = KDF_BOUNDS.pbkdf2;
+
+  if (!a || typeof a !== "object") {
+    throw new Error("Missing Argon2id KDF parameters");
+  }
+  if (a.version !== ab.version) {
+    throw new RangeError(`Unsupported Argon2id version: ${a.version}`);
+  }
+  if (!isIntInRange(a.memoryKiB, ab.minMemoryKiB, ab.maxMemoryKiB)) {
+    throw new RangeError(
+      `Argon2id memoryKiB ${a.memoryKiB} out of range [${ab.minMemoryKiB}, ${ab.maxMemoryKiB}]`
+    );
+  }
+  if (!isIntInRange(a.iterations, ab.minIterations, ab.maxIterations)) {
+    throw new RangeError(
+      `Argon2id iterations ${a.iterations} out of range [${ab.minIterations}, ${ab.maxIterations}]`
+    );
+  }
+  if (!isIntInRange(a.parallelism, ab.minParallelism, ab.maxParallelism)) {
+    throw new RangeError(
+      `Argon2id parallelism ${a.parallelism} out of range [${ab.minParallelism}, ${ab.maxParallelism}]`
+    );
+  }
+  if (a.hashLen !== ab.hashLen) {
+    throw new RangeError(`Argon2id hashLen must be ${ab.hashLen}`);
+  }
+
+  if (!p || typeof p !== "object") {
+    throw new Error("Missing PBKDF2 KDF parameters");
+  }
+  if (p.hash !== pb.hash) {
+    throw new RangeError(`Unsupported PBKDF2 hash: ${p.hash}`);
+  }
+  if (!isIntInRange(p.iterations, pb.minIterations, pb.maxIterations)) {
+    throw new RangeError(
+      `PBKDF2 iterations ${p.iterations} out of range [${pb.minIterations}, ${pb.maxIterations}]`
+    );
+  }
+  if (p.hashLen !== pb.hashLen) {
+    throw new RangeError(`PBKDF2 hashLen must be ${pb.hashLen}`);
+  }
+
+  if (!requireSalts) {
+    return null;
+  }
+
+  const argonSalt = decodeBase64UrlInRange(
+    a.salt,
+    ab.minSaltBytes,
+    ab.maxSaltBytes,
+    "Argon2id salt"
+  );
+  const pbkdf2Salt = decodeBase64UrlInRange(
+    p.salt,
+    pb.minSaltBytes,
+    pb.maxSaltBytes,
+    "PBKDF2 salt"
+  );
+  const hkdfSalt = decodeBase64UrlInRange(
+    kdfSpec.hkdfSalt,
+    KDF_BOUNDS.minHkdfSaltBytes,
+    KDF_BOUNDS.maxHkdfSaltBytes,
+    "HKDF salt"
+  );
+  return { argonSalt, pbkdf2Salt, hkdfSalt };
+}
+
 function resolveKdfOptions(options = {}) {
   const a = options.argon2id ?? {};
   const p = options.pbkdf2 ?? {};
-  return {
+  const resolved = {
     argon2id: {
-      version: 19,
+      version: a.version ?? DEFAULT_KDF_CONFIG.argon2id.version,
       memoryKiB: a.memoryKiB ?? DEFAULT_KDF_CONFIG.argon2id.memoryKiB,
       iterations: a.iterations ?? DEFAULT_KDF_CONFIG.argon2id.iterations,
       parallelism: a.parallelism ?? DEFAULT_KDF_CONFIG.argon2id.parallelism,
-      hashLen: 64,
+      hashLen: a.hashLen ?? DEFAULT_KDF_CONFIG.argon2id.hashLen,
     },
     pbkdf2: {
-      hash: "SHA-512",
+      hash: p.hash ?? DEFAULT_KDF_CONFIG.pbkdf2.hash,
       iterations: p.iterations ?? DEFAULT_KDF_CONFIG.pbkdf2.iterations,
-      hashLen: 64,
+      hashLen: p.hashLen ?? DEFAULT_KDF_CONFIG.pbkdf2.hashLen,
     },
   };
+  validateKdfSpec(resolved, { requireSalts: false });
+  return resolved;
 }
 
 function assertIdentityPrivate(identityPrivate) {
@@ -187,11 +317,11 @@ async function hkdfExpandDirectSha512(prkBytes, infoBytes, length) {
  * Hybrid KDF: Argon2id + PBKDF2-HMAC-SHA-512 -> HKDF-SHA-512
  */
 export async function derivePasswordKek(masterPassword, kdfSpec) {
+  const { argonSalt, pbkdf2Salt, hkdfSalt } = validateKdfSpec(kdfSpec, {
+    requireSalts: true,
+  });
   const normalized = normalizePassword(masterPassword);
   const passwordBytes = utf8(normalized);
-  const argonSalt = base64UrlToBytes(kdfSpec.argon2id.salt);
-  const pbkdf2Salt = base64UrlToBytes(kdfSpec.pbkdf2.salt);
-  const hkdfSalt = base64UrlToBytes(kdfSpec.hkdfSalt);
 
   let argonOut = null;
   let pbkdf2KeyMaterial = null;
@@ -431,6 +561,35 @@ function recoveryHeaderAadFromRecord(record) {
   });
 }
 
+function isValidKeySlot(slot) {
+  if (!slot || typeof slot !== "object") return false;
+  if (typeof slot.slotId !== "string" || slot.slotId.length === 0) return false;
+  if (
+    typeof slot.nonceXChaCha !== "string" ||
+    slot.nonceXChaCha.length === 0 ||
+    typeof slot.ivAesGcm !== "string" ||
+    slot.ivAesGcm.length === 0 ||
+    typeof slot.ciphertext !== "string" ||
+    slot.ciphertext.length === 0
+  ) {
+    return false;
+  }
+  if (slot.type === "password") {
+    return true;
+  }
+  if (slot.type === "hybrid-kem") {
+    return (
+      typeof slot.mlKem1024Ciphertext === "string" &&
+      slot.mlKem1024Ciphertext.length > 0 &&
+      typeof slot.x448EphemeralPublicKey === "string" &&
+      slot.x448EphemeralPublicKey.length > 0 &&
+      typeof slot.hkdfSalt === "string" &&
+      slot.hkdfSalt.length > 0
+    );
+  }
+  return false;
+}
+
 export function validateVaultV2Structure(record) {
   if (!record || typeof record !== "object") return false;
   if (record.format !== VAULT_FORMAT || record.version !== VAULT_VERSION) return false;
@@ -443,13 +602,16 @@ export function validateVaultV2Structure(record) {
   ) {
     return false;
   }
-  if (!record.kdf?.argon2id?.salt || !record.kdf?.pbkdf2?.salt || !record.kdf?.hkdfSalt) {
+  try {
+    validateKdfSpec(record.kdf, { requireSalts: true });
+  } catch {
     return false;
   }
   if (!record.identity?.mlKem1024PublicKey || !record.identity?.x448PublicKey) {
     return false;
   }
   if (!Array.isArray(record.keySlots) || record.keySlots.length === 0) return false;
+  if (!record.keySlots.every(isValidKeySlot)) return false;
   if (!record.vault?.nonceXChaCha || !record.vault?.ivAesGcm || !record.vault?.ciphertext) {
     return false;
   }
@@ -457,6 +619,8 @@ export function validateVaultV2Structure(record) {
 }
 
 export async function createVaultV2(masterPassword, entries = [], options = {}) {
+  assertStrongMasterPassword(masterPassword);
+
   const now = new Date().toISOString();
   const kdfOpts = resolveKdfOptions(options.kdf);
   const vaultIdBytes = randomBytes(16);
@@ -552,29 +716,46 @@ export async function unlockVaultV2(record, masterPassword) {
   if (!validateVaultV2Structure(record)) {
     throw new Error("Invalid KeyLight v2 vault structure");
   }
-  const pwSlot = record.keySlots.find((s) => s.type === "password");
-  if (!pwSlot) {
+  const pwSlots = record.keySlots.filter((s) => s.type === "password");
+  if (pwSlots.length === 0) {
     throw new Error("No password key slot found in vault");
   }
 
   const headerAad = headerAadFromRecord(record);
-  const pwAad = buildPasswordSlotAad({ slotId: pwSlot.slotId, headerAad });
   const kekPw = await derivePasswordKek(masterPassword, record.kdf);
 
   let wrappedBytes = null;
+  let wrapped = null;
   let dekBytes = null;
   let dekKeys = null;
   let entriesBytes = null;
+  let lastError = null;
   try {
-    wrappedBytes = await cascadeDecrypt(
-      base64UrlToBytes(pwSlot.ciphertext),
-      kekPw.keyXChaCha,
-      kekPw.keyAes,
-      base64UrlToBytes(pwSlot.nonceXChaCha),
-      base64UrlToBytes(pwSlot.ivAesGcm),
-      pwAad
-    );
-    const wrapped = JSON.parse(textDecoder.decode(wrappedBytes));
+    for (const pwSlot of pwSlots) {
+      const pwAad = buildPasswordSlotAad({ slotId: pwSlot.slotId, headerAad });
+      try {
+        wrappedBytes = await cascadeDecrypt(
+          base64UrlToBytes(pwSlot.ciphertext),
+          kekPw.keyXChaCha,
+          kekPw.keyAes,
+          base64UrlToBytes(pwSlot.nonceXChaCha),
+          base64UrlToBytes(pwSlot.ivAesGcm),
+          pwAad
+        );
+        wrapped = JSON.parse(textDecoder.decode(wrappedBytes));
+        break;
+      } catch (err) {
+        zeroize(wrappedBytes);
+        wrappedBytes = null;
+        wrapped = null;
+        lastError = err;
+      }
+    }
+
+    if (!wrapped) {
+      throw lastError ?? new Error("Failed to unlock any password key slot");
+    }
+
     dekBytes = base64UrlToBytes(wrapped.dek);
     const vaultIdBytes = base64UrlToBytes(record.vaultId);
     dekKeys = await deriveDekKeys(dekBytes, vaultIdBytes);
@@ -640,6 +821,7 @@ export async function changeMasterPasswordV2(
   options = {}
 ) {
   assertIdentityPrivate(identityPrivate);
+  assertStrongMasterPassword(newMasterPassword);
 
   const kdfOpts = resolveKdfOptions(options.kdf);
   const newKdf = {
@@ -812,6 +994,9 @@ export async function addHybridKemRecoverySlotV2(
 }
 
 export async function unlockVaultWithRecoveryKeyV2(record, recoveryKeyBundle) {
+  if (!validateVaultV2Structure(record)) {
+    throw new Error("Invalid KeyLight v2 vault structure");
+  }
   const slot = record.keySlots.find(
     (s) => s.type === "hybrid-kem" && s.slotId === recoveryKeyBundle.slotId
   );
@@ -863,6 +1048,9 @@ export async function unlockVaultWithRecoveryKeyV2(record, recoveryKeyBundle) {
       vaultAad
     );
     const entries = JSON.parse(textDecoder.decode(entriesBytes));
+    if (!Array.isArray(entries)) {
+      throw new Error("Decrypted vault entries payload is not an array");
+    }
     return { entries, dekBytes, identityPrivate };
   } finally {
     zeroize(
@@ -878,13 +1066,22 @@ export async function unlockVaultWithRecoveryKeyV2(record, recoveryKeyBundle) {
 
 /**
  * Legacy v1 decrypt helper.
- * Fixes the original hardcoded PBKDF2_ITERATIONS bug by reading record.iterations.
+ * Fixes the original hardcoded PBKDF2_ITERATIONS bug by reading record.iterations,
+ * bounds iterations to prevent DoS hangs, and rejects non-array plaintext payloads.
  */
 export async function decryptVaultV1(v1Record, masterPassword) {
   if (!v1Record || !v1Record.salt || !v1Record.iv || !v1Record.data) {
     throw new Error("Invalid KeyLight v1 vault record");
   }
-  const iterations = Number(v1Record.iterations) || 150000;
+  const iterations =
+    v1Record.iterations === undefined || v1Record.iterations === null
+      ? 150000
+      : Number(v1Record.iterations);
+  if (!isIntInRange(iterations, 1, V1_MAX_ITERATIONS)) {
+    throw new RangeError(
+      `Invalid KeyLight v1 PBKDF2 iterations: ${v1Record.iterations} (must be integer in [1, ${V1_MAX_ITERATIONS}])`
+    );
+  }
   const saltBytes = base64ToBytes(v1Record.salt);
   const ivBytes = base64ToBytes(v1Record.iv);
   const cipherBytes = base64ToBytes(v1Record.data);
@@ -914,7 +1111,10 @@ export async function decryptVaultV1(v1Record, masterPassword) {
     cipherBytes
   );
   const parsed = JSON.parse(textDecoder.decode(plaintext));
-  return Array.isArray(parsed) ? parsed : [];
+  if (!Array.isArray(parsed)) {
+    throw new Error("Decrypted KeyLight v1 vault payload is not an array");
+  }
+  return parsed;
 }
 
 /**

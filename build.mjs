@@ -36,7 +36,8 @@ async function main() {
     if (!template.includes(marker)) {
       throw new Error(`Template marker not found: ${marker}`);
     }
-    const html = template.replace(marker, () => bundleCode);
+    const safeBundleCode = bundleCode.replace(/<\/script/gi, "<\\/script");
+    const html = template.replace(marker, () => safeBundleCode);
     await writeFile(outHtml, html, "utf8");
     console.log(`Built ${outHtml} (${Buffer.byteLength(html, "utf8")} bytes)`);
   } catch (err) {
