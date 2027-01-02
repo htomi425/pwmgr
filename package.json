@@ -1,0 +1,25 @@
+{
+  "name": "keylight-password-manager",
+  "version": "2.0.0-alpha.1",
+  "private": true,
+  "type": "module",
+  "description": "Zero-dependency single-file password manager with hybrid post-quantum v2 vault format",
+  "license": "MIT",
+  "engines": {
+    "node": ">=20.19.0"
+  },
+  "scripts": {
+    "build": "node build.mjs",
+    "test": "node --test tests/aad.test.mjs tests/crypto-v2.test.mjs",
+    "test:aad": "node --test tests/aad.test.mjs"
+  },
+  "dependencies": {
+    "@noble/ciphers": "2.5.0",
+    "@noble/curves": "2.5.2",
+    "@noble/post-quantum": "0.7.1",
+    "hash-wasm": "4.13.0"
+  },
+  "devDependencies": {
+    "esbuild": "0.25.0"
+  }
+}
