@@ -108,17 +108,73 @@ test("updateVaultEntriesV2 and changeMasterPasswordV2 preserve entries", async (
   zeroize(created.dekBytes, unlocked.dekBytes);
 });
 
-test("hybrid KEM recovery slot unlocks vault without master password", async () => {
+test("hybrid KEM recovery slot remains valid after password change and preserves identityPrivate", async () => {
   const created = await createVaultV2("master-passphrase-12345", SAMPLE_ENTRIES, {
     kdf: FAST_KDF,
   });
   const { record, recoveryKeyBundle } = await addHybridKemRecoverySlotV2(
     created.record,
-    created.dekBytes
+    created.dekBytes,
+    created.identityPrivate
   );
-  const recovered = await unlockVaultWithRecoveryKeyV2(record, recoveryKeyBundle);
+
+  const rotatedRecord = await changeMasterPasswordV2(
+    record,
+    created.dekBytes,
+    created.identityPrivate,
+    "rotated-passphrase-67890",
+    { kdf: FAST_KDF }
+  );
+
+  const recovered = await unlockVaultWithRecoveryKeyV2(rotatedRecord, recoveryKeyBundle);
   assert.deepEqual(recovered.entries, SAMPLE_ENTRIES);
-  zeroize(created.dekBytes, recovered.dekBytes);
+  assert.deepEqual(recovered.identityPrivate, created.identityPrivate);
+
+  const resetAfterRecovery = await changeMasterPasswordV2(
+    rotatedRecord,
+    recovered.dekBytes,
+    recovered.identityPrivate,
+    "post-recovery-passphrase-99999",
+    { kdf: FAST_KDF }
+  );
+  const unlockedAfterReset = await unlockVaultV2(
+    resetAfterRecovery,
+    "post-recovery-passphrase-99999"
+  );
+  assert.deepEqual(unlockedAfterReset.entries, SAMPLE_ENTRIES);
+  assert.deepEqual(unlockedAfterReset.identityPrivate, created.identityPrivate);
+  zeroize(created.dekBytes, recovered.dekBytes, unlockedAfterReset.dekBytes);
+});
+
+test("addHybridKemRecoverySlotV2 rejects password slotId collisions", async () => {
+  const created = await createVaultV2("master-passphrase-12345", SAMPLE_ENTRIES, {
+    kdf: FAST_KDF,
+  });
+  await assert.rejects(
+    () =>
+      addHybridKemRecoverySlotV2(
+        created.record,
+        created.dekBytes,
+        created.identityPrivate,
+        "pw-default"
+      ),
+    /conflicts with an existing password slot/
+  );
+  zeroize(created.dekBytes);
+});
+
+test("changeMasterPasswordV2 rejects missing identityPrivate", async () => {
+  const created = await createVaultV2("master-passphrase-12345", SAMPLE_ENTRIES, {
+    kdf: FAST_KDF,
+  });
+  await assert.rejects(
+    () =>
+      changeMasterPasswordV2(created.record, created.dekBytes, undefined, "new-pass-123456", {
+        kdf: FAST_KDF,
+      }),
+    /Missing identityPrivate/
+  );
+  zeroize(created.dekBytes);
 });
 
 test("migrateV1ToV2 reads non-default v1 iterations and verifies round-trip", async () => {

@@ -10,13 +10,14 @@ const textEncoder = new TextEncoder();
 
 export const VAULT_FORMAT = "keylight-vault";
 export const VAULT_VERSION = 2;
+const MAX_UINT32 = 4294967295;
 
 export function utf8(str) {
   return textEncoder.encode(String(str));
 }
 
 export function u32be(value) {
-  if (!Number.isInteger(value) || value < 0 || value > 0xffffffff) {
+  if (!Number.isInteger(value) || value < 0 || value > MAX_UINT32) {
     throw new RangeError(`Expected uint32 integer, got ${value}`);
   }
   const out = new Uint8Array(4);
@@ -49,7 +50,7 @@ export function lp(bytes) {
 }
 
 /**
- * Builds AAD_HEADER shared across all v2 AEAD contexts.
+ * Builds AAD_HEADER shared across password slot and vault entry AEAD contexts.
  * All binary fields must already be decoded to Uint8Array.
  */
 export function buildHeaderAad({
@@ -87,6 +88,31 @@ export function buildHeaderAad({
   );
 }
 
+/**
+ * Builds a stable header AAD for hybrid-kem recovery slots.
+ * Intentionally excludes mutable password KDF parameters and salts so that
+ * changeMasterPasswordV2 does not invalidate existing recovery bundles.
+ */
+export function buildRecoveryHeaderAad({
+  format = VAULT_FORMAT,
+  version = VAULT_VERSION,
+  vaultIdBytes,
+  crypto,
+  mlKem1024PublicKeyBytes,
+  x448PublicKeyBytes,
+}) {
+  return concatBytes(
+    lp(utf8(format)),
+    u32be(version),
+    lp(vaultIdBytes),
+    lp(utf8(crypto.kdf)),
+    lp(utf8(crypto.aead)),
+    lp(utf8(crypto.kem)),
+    lp(mlKem1024PublicKeyBytes),
+    lp(x448PublicKeyBytes)
+  );
+}
+
 export function buildPasswordSlotAad({ slotId, headerAad }) {
   return concatBytes(lp(utf8("slot:password")), lp(utf8(slotId)), headerAad);
 }
@@ -96,7 +122,7 @@ export function buildHybridKemSlotAad({
   mlKem1024CiphertextBytes,
   x448EphemeralPublicKeyBytes,
   slotHkdfSaltBytes,
-  headerAad,
+  recoveryHeaderAad,
 }) {
   return concatBytes(
     lp(utf8("slot:hybrid-kem")),
@@ -104,7 +130,7 @@ export function buildHybridKemSlotAad({
     lp(mlKem1024CiphertextBytes),
     lp(x448EphemeralPublicKeyBytes),
     lp(slotHkdfSaltBytes),
-    headerAad
+    recoveryHeaderAad
   );
 }
 

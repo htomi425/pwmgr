@@ -6,6 +6,7 @@ import {
   lp,
   concatBytes,
   buildHeaderAad,
+  buildRecoveryHeaderAad,
   buildPasswordSlotAad,
   buildHybridKemSlotAad,
   buildVaultAad,
@@ -64,13 +65,14 @@ test("buildHeaderAad is deterministic and sensitive to any parameter change", ()
 
 test("slot and vault AADs are domain-separated", () => {
   const headerAad = buildHeaderAad(sampleHeaderArgs());
+  const recoveryHeaderAad = buildRecoveryHeaderAad(sampleHeaderArgs());
   const pw = buildPasswordSlotAad({ slotId: "s1", headerAad });
   const kem = buildHybridKemSlotAad({
     slotId: "s1",
     mlKem1024CiphertextBytes: new Uint8Array(1568).fill(7),
     x448EphemeralPublicKeyBytes: new Uint8Array(56).fill(8),
     slotHkdfSaltBytes: new Uint8Array(32).fill(9),
-    headerAad,
+    recoveryHeaderAad,
   });
   const vault = buildVaultAad({ updatedAt: "2027-01-02T00:00:00.000Z", headerAad });
 

@@ -17,6 +17,7 @@ import {
   utf8,
   concatBytes,
   buildHeaderAad,
+  buildRecoveryHeaderAad,
   buildPasswordSlotAad,
   buildHybridKemSlotAad,
   buildVaultAad,
@@ -72,16 +73,16 @@ export function zeroize(...buffers) {
 
 export function isAllZero(bytes) {
   let acc = 0;
-  for (let i = 0; i < bytes.length; i += 1) {
-    acc |= bytes[i];
+  for (const byte of bytes) {
+    acc |= byte;
   }
   return acc === 0;
 }
 
 export function bytesToBase64Url(bytes) {
   let binary = "";
-  for (let i = 0; i < bytes.length; i += 1) {
-    binary += String.fromCharCode(bytes[i]);
+  for (const byte of bytes) {
+    binary += String.fromCharCode(byte);
   }
   return btoa(binary).replace(/\+/g, "-").replace(/\//g, "_").replace(/=+$/g, "");
 }
@@ -97,20 +98,12 @@ export function base64UrlToBytes(input) {
   else if (pad === 1) throw new Error("Invalid base64url length");
 
   const binary = atob(base64);
-  const bytes = new Uint8Array(binary.length);
-  for (let i = 0; i < binary.length; i += 1) {
-    bytes[i] = binary.charCodeAt(i);
-  }
-  return bytes;
+  return Uint8Array.from(binary, (ch) => ch.charCodeAt(0));
 }
 
 function base64ToBytes(base64) {
   const binary = atob(base64);
-  const bytes = new Uint8Array(binary.length);
-  for (let i = 0; i < binary.length; i += 1) {
-    bytes[i] = binary.charCodeAt(i);
-  }
-  return bytes;
+  return Uint8Array.from(binary, (ch) => ch.charCodeAt(0));
 }
 
 function normalizePassword(password) {
@@ -137,6 +130,18 @@ function resolveKdfOptions(options = {}) {
       hashLen: 64,
     },
   };
+}
+
+function assertIdentityPrivate(identityPrivate) {
+  if (
+    !identityPrivate ||
+    typeof identityPrivate.mlKem1024SecretKey !== "string" ||
+    identityPrivate.mlKem1024SecretKey.length === 0 ||
+    typeof identityPrivate.x448SecretKey !== "string" ||
+    identityPrivate.x448SecretKey.length === 0
+  ) {
+    throw new Error("Missing identityPrivate keys");
+  }
 }
 
 /**
@@ -188,21 +193,22 @@ export async function derivePasswordKek(masterPassword, kdfSpec) {
   const pbkdf2Salt = base64UrlToBytes(kdfSpec.pbkdf2.salt);
   const hkdfSalt = base64UrlToBytes(kdfSpec.hkdfSalt);
 
-  const argonOut = await argon2id({
-    password: normalized,
-    salt: argonSalt,
-    memorySize: kdfSpec.argon2id.memoryKiB,
-    iterations: kdfSpec.argon2id.iterations,
-    parallelism: kdfSpec.argon2id.parallelism,
-    hashLength: kdfSpec.argon2id.hashLen,
-    outputType: "binary",
-  });
-
+  let argonOut = null;
   let pbkdf2KeyMaterial = null;
   let pbkdf2Out = null;
   let ikm = null;
   let prk = null;
   try {
+    argonOut = await argon2id({
+      password: normalized,
+      salt: argonSalt,
+      memorySize: kdfSpec.argon2id.memoryKiB,
+      iterations: kdfSpec.argon2id.iterations,
+      parallelism: kdfSpec.argon2id.parallelism,
+      hashLength: kdfSpec.argon2id.hashLen,
+      outputType: "binary",
+    });
+
     pbkdf2KeyMaterial = await crypto.subtle.importKey(
       "raw",
       passwordBytes,
@@ -409,6 +415,17 @@ function headerAadFromRecord(record) {
     argon2SaltBytes: base64UrlToBytes(record.kdf.argon2id.salt),
     pbkdf2SaltBytes: base64UrlToBytes(record.kdf.pbkdf2.salt),
     hkdfSaltBytes: base64UrlToBytes(record.kdf.hkdfSalt),
+    mlKem1024PublicKeyBytes: base64UrlToBytes(record.identity.mlKem1024PublicKey),
+    x448PublicKeyBytes: base64UrlToBytes(record.identity.x448PublicKey),
+  });
+}
+
+function recoveryHeaderAadFromRecord(record) {
+  return buildRecoveryHeaderAad({
+    format: record.format,
+    version: record.version,
+    vaultIdBytes: base64UrlToBytes(record.vaultId),
+    crypto: record.crypto,
     mlKem1024PublicKeyBytes: base64UrlToBytes(record.identity.mlKem1024PublicKey),
     x448PublicKeyBytes: base64UrlToBytes(record.identity.x448PublicKey),
   });
@@ -622,6 +639,8 @@ export async function changeMasterPasswordV2(
   newMasterPassword,
   options = {}
 ) {
+  assertIdentityPrivate(identityPrivate);
+
   const kdfOpts = resolveKdfOptions(options.kdf);
   const newKdf = {
     argon2id: {
@@ -718,26 +737,44 @@ export async function changeMasterPasswordV2(
   }
 }
 
-export async function addHybridKemRecoverySlotV2(record, dekBytes, slotId = "kem-recovery-01") {
+export async function addHybridKemRecoverySlotV2(
+  record,
+  dekBytes,
+  identityPrivate,
+  slotId = "kem-recovery-01"
+) {
+  assertIdentityPrivate(identityPrivate);
+
+  const existingSlot = record.keySlots.find((s) => s.slotId === slotId);
+  if (existingSlot && existingSlot.type === "password") {
+    throw new Error(`slotId "${slotId}" conflicts with an existing password slot`);
+  }
+
   const { identity: recoveryPublic, identityPrivate: recoveryPrivate } =
     generateIdentityKeyPair();
   const slotHkdfSaltBytes = randomBytes(32);
   const encap = await encapsulateHybridKem(recoveryPublic, slotHkdfSaltBytes);
 
-  const headerAad = headerAadFromRecord(record);
+  const recoveryHeaderAad = recoveryHeaderAadFromRecord(record);
   const slotAad = buildHybridKemSlotAad({
     slotId,
     mlKem1024CiphertextBytes: encap.mlKem1024CiphertextBytes,
     x448EphemeralPublicKeyBytes: encap.x448EphemeralPublicKeyBytes,
     slotHkdfSaltBytes,
-    headerAad,
+    recoveryHeaderAad,
   });
 
   const nonce = randomBytes(24);
   const iv = randomBytes(12);
+  const wrappedPayloadBytes = utf8(
+    JSON.stringify({
+      dek: bytesToBase64Url(dekBytes),
+      identityPrivate,
+    })
+  );
   try {
     const ct = await cascadeEncrypt(
-      dekBytes,
+      wrappedPayloadBytes,
       encap.keyXChaCha,
       encap.keyAes,
       nonce,
@@ -747,7 +784,7 @@ export async function addHybridKemRecoverySlotV2(record, dekBytes, slotId = "kem
     const nextRecord = {
       ...record,
       keySlots: [
-        ...record.keySlots.filter((s) => s.slotId !== slotId),
+        ...record.keySlots.filter((s) => s.type === "password" || s.slotId !== slotId),
         {
           slotId,
           type: "hybrid-kem",
@@ -770,7 +807,7 @@ export async function addHybridKemRecoverySlotV2(record, dekBytes, slotId = "kem
       },
     };
   } finally {
-    zeroize(encap.keyXChaCha, encap.keyAes);
+    zeroize(encap.keyXChaCha, encap.keyAes, wrappedPayloadBytes);
   }
 }
 
@@ -786,20 +823,21 @@ export async function unlockVaultWithRecoveryKeyV2(record, recoveryKeyBundle) {
     recoveryKeyBundle.identity,
     recoveryKeyBundle.identityPrivate
   );
-  const headerAad = headerAadFromRecord(record);
+  const recoveryHeaderAad = recoveryHeaderAadFromRecord(record);
   const slotAad = buildHybridKemSlotAad({
     slotId: slot.slotId,
     mlKem1024CiphertextBytes: base64UrlToBytes(slot.mlKem1024Ciphertext),
     x448EphemeralPublicKeyBytes: base64UrlToBytes(slot.x448EphemeralPublicKey),
     slotHkdfSaltBytes: base64UrlToBytes(slot.hkdfSalt),
-    headerAad,
+    recoveryHeaderAad,
   });
 
+  let wrappedBytes = null;
   let dekBytes = null;
   let dekKeys = null;
   let entriesBytes = null;
   try {
-    dekBytes = await cascadeDecrypt(
+    wrappedBytes = await cascadeDecrypt(
       base64UrlToBytes(slot.ciphertext),
       kek.keyXChaCha,
       kek.keyAes,
@@ -807,8 +845,14 @@ export async function unlockVaultWithRecoveryKeyV2(record, recoveryKeyBundle) {
       base64UrlToBytes(slot.ivAesGcm),
       slotAad
     );
+    const wrapped = JSON.parse(textDecoder.decode(wrappedBytes));
+    dekBytes = base64UrlToBytes(wrapped.dek);
+    const identityPrivate = wrapped.identityPrivate;
+    assertIdentityPrivate(identityPrivate);
+
     const vaultIdBytes = base64UrlToBytes(record.vaultId);
     dekKeys = await deriveDekKeys(dekBytes, vaultIdBytes);
+    const headerAad = headerAadFromRecord(record);
     const vaultAad = buildVaultAad({ updatedAt: record.updatedAt, headerAad });
     entriesBytes = await cascadeDecrypt(
       base64UrlToBytes(record.vault.ciphertext),
@@ -819,9 +863,16 @@ export async function unlockVaultWithRecoveryKeyV2(record, recoveryKeyBundle) {
       vaultAad
     );
     const entries = JSON.parse(textDecoder.decode(entriesBytes));
-    return { entries, dekBytes };
+    return { entries, dekBytes, identityPrivate };
   } finally {
-    zeroize(kek.keyXChaCha, kek.keyAes, dekKeys?.keyXChaCha, dekKeys?.keyAes, entriesBytes);
+    zeroize(
+      kek.keyXChaCha,
+      kek.keyAes,
+      wrappedBytes,
+      dekKeys?.keyXChaCha,
+      dekKeys?.keyAes,
+      entriesBytes
+    );
   }
 }
 
