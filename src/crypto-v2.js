@@ -1119,14 +1119,18 @@ export async function decryptVaultV1(v1Record, masterPassword) {
 
 /**
  * Atomic-safe v1 -> v2 migration with full in-memory read-back verification.
+ * Pass `options.newMasterPassword` to decrypt a legacy (< 12 char) v1 vault
+ * while enforcing the v2 minimum password length on the migrated vault.
  */
 export async function migrateV1ToV2(v1Record, masterPassword, options = {}) {
+  const { newMasterPassword, ...createOptions } = options;
+  const targetPassword = newMasterPassword !== undefined ? newMasterPassword : masterPassword;
   const entries = await decryptVaultV1(v1Record, masterPassword);
-  const created = await createVaultV2(masterPassword, entries, options);
+  const created = await createVaultV2(targetPassword, entries, createOptions);
 
   const serialized = JSON.stringify(created.record);
   const reparsed = JSON.parse(serialized);
-  const verified = await unlockVaultV2(reparsed, masterPassword);
+  const verified = await unlockVaultV2(reparsed, targetPassword);
   zeroize(verified.dekBytes);
 
   if (JSON.stringify(verified.entries) !== JSON.stringify(entries)) {

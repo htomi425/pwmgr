@@ -308,3 +308,33 @@ test("migrateV1ToV2 reads non-default v1 iterations and verifies round-trip", as
   assert.deepEqual(unlocked.entries, SAMPLE_ENTRIES);
   zeroize(migrated.dekBytes, unlocked.dekBytes);
 });
+
+test("migrateV1ToV2 migrates short legacy v1 password when newMasterPassword is provided", async () => {
+  const v1 = await createLegacyV1(SAMPLE_ENTRIES, "short6", 1000);
+
+  await assert.rejects(
+    () => migrateV1ToV2(v1, "short6", { kdf: FAST_KDF }),
+    /at least 12/i
+  );
+
+  await assert.rejects(
+    () => migrateV1ToV2(v1, "short6", { kdf: FAST_KDF, newMasterPassword: "too-short" }),
+    /at least 12/i
+  );
+
+  const newPass = "upgraded-v2-strong-passphrase";
+  const migrated = await migrateV1ToV2(v1, "short6", {
+    kdf: FAST_KDF,
+    newMasterPassword: newPass,
+  });
+  assert.equal(migrated.record.version, 2);
+  assert.deepEqual(migrated.entries, SAMPLE_ENTRIES);
+
+  const unlocked = await unlockVaultV2(JSON.parse(migrated.serialized), newPass);
+  assert.deepEqual(unlocked.entries, SAMPLE_ENTRIES);
+
+  await assert.rejects(
+    () => unlockVaultV2(JSON.parse(migrated.serialized), "short6")
+  );
+  zeroize(migrated.dekBytes, unlocked.dekBytes);
+});
